@@ -5,11 +5,15 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev":"nodemon index.js"
+    "dev": "nodemon index.js",
+    "test": "node --test",
+    "seed:products": "node scripts/seedproducts.js",
+    "admin:promote": "node scripts/promoteadmin.js"
   },
   "author": "manoranjan",
   "license": "ISC",
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.10.0",
     "cors": "^2.8.6",

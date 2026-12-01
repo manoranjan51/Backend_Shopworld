@@ -27,10 +27,77 @@ const userSchema = new mongoose.Schema(
       default: "user",
     },
 
+    accountStatus: {
+      type: String,
+      enum: ["active", "suspended", "restricted"],
+      default: "active",
+    },
+
+    purchaseRestricted: {
+      type: Boolean,
+      default: false,
+    },
+
+    restrictionReason: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: "",
+    },
+
+    statusUpdatedAt: {
+      type: Date,
+    },
+
+    statusUpdatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
     verified:{
         type:Boolean,
         default:false
-    }
+    },
+    loginOtpHash: {
+      type: String,
+      select: false,
+    },
+    loginOtpExpires: {
+      type: Date,
+      select: false,
+    },
+    loginOtpSentAt: {
+      type: Date,
+      select: false,
+    },
+    loginOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+    pendingEmail: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      select: false,
+    },
+    profileOtpHash: {
+      type: String,
+      select: false,
+    },
+    profileOtpExpires: {
+      type: Date,
+      select: false,
+    },
+    profileOtpSentAt: {
+      type: Date,
+      select: false,
+    },
+    profileOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   {
     timestamps: true,

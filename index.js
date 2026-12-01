@@ -10,7 +10,23 @@ const connectDB = require("./config/db.js");
 connectDB();
 
 const app = express();
-app.use(cors());
+const allowedOrigins = [
+    ...(process.env.NODE_ENV === "production" ? [] : [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]),
+    ...(process.env.FRONTEND_URLS || process.env.FRONTEND_URL || "")
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+];
+app.use(cors({
+    origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+        return callback(new Error("Origin is not allowed by CORS"));
+    },
+    credentials: true,
+}));
 app.use(express.json());
 app.use(express.urlencoded({extended: true}));
 
@@ -23,6 +39,7 @@ app.use("/api/product",require('./routes/productroutes'));
 app.use("/api/orders",require('./routes/orderroutes'));
 app.use("/api/payment",require('./routes/paymentroutes'));
 app.use("/api/analytics",require('./routes/analyticsroutes'));
+app.use("/api/chatbot",require("./routes/chatbotroutes"));
 
 
 const PORT = process.env.PORT || 5000;
