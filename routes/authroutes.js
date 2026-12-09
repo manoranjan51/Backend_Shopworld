@@ -1,6 +1,6 @@
 const express = require("express");
 const router = express.Router();
-const {registerUser , loginUser , verifyLoginOtp, getUsers, updateProfile, verifyProfileEmail, updateUserStatus} = require("../controller/authcontroller");
+const {registerUser, verifyRegistrationOtp, resendRegistrationOtp, loginUser, getUsers, updateProfile, verifyProfileEmail, updateUserStatus} = require("../controller/authcontroller");
 const {protect} = require('../middleware/authmiddleware');
 const {admin} = require('../middleware/adminmiddleware');
 const {
@@ -28,8 +28,9 @@ const passwordResetCompletionLimit = createRateLimiter({
 });
 
 router.post("/register",registerUser);
+router.post("/register/verify-otp",verifyRegistrationOtp);
+router.post("/register/resend-otp",resendRegistrationOtp);
 router.post("/login",loginUser);
-router.post("/login/verify",verifyLoginOtp);
 router.post("/forgot-password",passwordResetRequestLimit,forgotPassword);
 router.post("/verify-reset-otp",passwordResetVerifyLimit,verifyResetOtp);
 router.post("/reset-password",passwordResetCompletionLimit,resetPassword);

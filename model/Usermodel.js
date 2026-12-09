@@ -58,19 +58,19 @@ const userSchema = new mongoose.Schema(
         type:Boolean,
         default:false
     },
-    loginOtpHash: {
+    registrationOtpHash: {
       type: String,
       select: false,
     },
-    loginOtpExpires: {
+    registrationOtpExpires: {
       type: Date,
       select: false,
     },
-    loginOtpSentAt: {
+    registrationOtpSentAt: {
       type: Date,
       select: false,
     },
-    loginOtpAttempts: {
+    registrationOtpAttempts: {
       type: Number,
       default: 0,
       select: false,

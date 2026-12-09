@@ -3,14 +3,12 @@ const assert = require("node:assert/strict");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
-const crypto = require("crypto");
 
 const User = require("../model/Usermodel");
 const {protect, requirePurchaseAllowed} = require("../middleware/authmiddleware");
 const {admin} = require("../middleware/adminmiddleware");
 const {
   loginUser,
-  verifyLoginOtp,
   updateUserStatus,
 } = require("../controller/authcontroller");
 
@@ -252,36 +250,25 @@ test("admin middleware rejects non-admin users", () => {
   assert.equal(res.statusCode, 403);
 });
 
-test("loginUser and verifyLoginOtp reject suspended customers", async () => {
+test("loginUser rejects suspended customers without using a login OTP", async () => {
   const passwordHash = await bcrypt.hash("secret123", 4);
-  const otp = "123456";
-  const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
   const suspendedUser = {
     _id: new mongoose.Types.ObjectId(),
     email: "blocked@example.com",
     password: passwordHash,
+    verified: true,
     accountStatus: "suspended",
     restrictionReason: "Account suspended by admin",
-    loginOtpHash: otpHash,
-    loginOtpExpires: new Date(Date.now() + 60_000),
-    loginOtpAttempts: 0,
   };
 
   const originalFindOne = User.findOne;
-  User.findOne = () => ({
-    select: async () => suspendedUser,
-  });
+  User.findOne = async () => suspendedUser;
 
   try {
     const loginRes = makeResponse();
     await loginUser({body: {email: "blocked@example.com", password: "secret123"}}, loginRes);
     assert.equal(loginRes.statusCode, 403);
     assert.match(loginRes.body.message, /suspended/i);
-
-    const otpRes = makeResponse();
-    await verifyLoginOtp({body: {email: "blocked@example.com", otp}}, otpRes);
-    assert.equal(otpRes.statusCode, 403);
-    assert.match(otpRes.body.message, /suspended/i);
   } finally {
     User.findOne = originalFindOne;
   }
