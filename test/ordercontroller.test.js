@@ -55,6 +55,7 @@ test("new Razorpay order is recorded as paid only after payment verification", a
   }
   const handler = createOrdersHandler({
     OrderModel,
+    ProductModel: {updateOne: async () => ({matchedCount: 1})},
     calculatePricing: async () => pricing,
     verifyPayment: async (value) => { verifiedPayment = value; },
     sendEmail: async () => {},
@@ -98,6 +99,7 @@ test("Cash on Delivery creates a pending payment order without calling Razorpay"
   }
   const handler = createOrdersHandler({
     OrderModel,
+    ProductModel: {updateOne: async () => ({matchedCount: 1})},
     calculatePricing: async () => pricing,
     verifyPayment: async () => { throw new Error("COD must not call Razorpay."); },
     sendEmail: async () => {},
@@ -233,4 +235,140 @@ test("normal users are rejected by the existing admin authorization middleware",
 
   assert.equal(response.statusCode, 403);
   assert.equal(nextCalled, false);
+});
+
+const makeProductModel = (stockById) => ({
+  async updateOne(filter, update) {
+    const productId = String(filter._id);
+    if (!stockById.has(productId)
+      || (filter.stock && stockById.get(productId) < filter.stock.$gte)) {
+      return {matchedCount: 0};
+    }
+    stockById.set(productId, stockById.get(productId) + update.$inc.stock);
+    return {matchedCount: 1};
+  },
+});
+
+test("stock is reduced after a successful order", async () => {
+  const productId = pricing.items[0].productId;
+  const stock = new Map([[productId, 3]]);
+  class OrderModel {
+    constructor(value) {
+      Object.assign(this, value);
+    }
+
+    async save() {}
+  }
+  const handler = createOrdersHandler({
+    OrderModel,
+    ProductModel: makeProductModel(stock),
+    calculatePricing: async () => pricing,
+    sendEmail: async () => {},
+  });
+  const response = makeResponse();
+
+  await handler(makeRequest({}, {
+    items: pricing.items,
+    totalAmount: 100,
+    address: {fullname: "Customer"},
+    paymentMethod: "cod",
+  }), response);
+
+  assert.equal(response.statusCode, 201);
+  assert.equal(stock.get(productId), 2);
+});
+
+test("order is rejected with 409 and stock is unchanged when an item is unavailable", async () => {
+  const firstProductId = pricing.items[0].productId;
+  const secondProductId = "507f1f77bcf86cd799439033";
+  const orderPricing = {...pricing, items: [
+    {productId: firstProductId, qty: 1},
+    {productId: secondProductId, qty: 1},
+  ]};
+  const stock = new Map([[firstProductId, 3], [secondProductId, 0]]);
+  let saved = false;
+  class OrderModel {
+    constructor(value) {
+      Object.assign(this, value);
+    }
+
+    async save() {
+      saved = true;
+    }
+  }
+  const handler = createOrdersHandler({
+    OrderModel,
+    ProductModel: makeProductModel(stock),
+    calculatePricing: async () => orderPricing,
+    sendEmail: async () => {},
+  });
+  const response = makeResponse();
+
+  await handler(makeRequest({}, {
+    items: orderPricing.items,
+    totalAmount: 100,
+    address: {fullname: "Customer"},
+    paymentMethod: "cod",
+  }), response);
+
+  assert.equal(response.statusCode, 409);
+  assert.equal(stock.get(firstProductId), 3);
+  assert.equal(stock.get(secondProductId), 0);
+  assert.equal(saved, false);
+});
+
+test("stock is restored when saving the order fails", async () => {
+  const productId = pricing.items[0].productId;
+  const stock = new Map([[productId, 3]]);
+  class OrderModel {
+    constructor(value) {
+      Object.assign(this, value);
+    }
+
+    async save() {
+      throw new Error("Order save failed.");
+    }
+  }
+  const handler = createOrdersHandler({
+    OrderModel,
+    ProductModel: makeProductModel(stock),
+    calculatePricing: async () => pricing,
+    sendEmail: async () => {},
+  });
+  const response = makeResponse();
+
+  await handler(makeRequest({}, {
+    items: pricing.items,
+    totalAmount: 100,
+    address: {fullname: "Customer"},
+    paymentMethod: "cod",
+  }), response);
+
+  assert.equal(response.statusCode, 500);
+  assert.equal(stock.get(productId), 3);
+});
+
+test("stock is restored only once when an order is cancelled", async () => {
+  const productId = pricing.items[0].productId;
+  const stock = new Map([[productId, 3]]);
+  const order = {
+    status: "pending",
+    items: [{productId, qty: 2}],
+    statusHistory: [],
+    async save() {},
+  };
+  const handler = createUpdateOrderStatusHandler({
+    OrderModel: {findById: async () => order},
+    ProductModel: makeProductModel(stock),
+  });
+  const response = makeResponse();
+
+  await handler(makeRequest({id: orderId}, {status: "cancelled"}), response);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(stock.get(productId), 5);
+  const repeatedResponse = makeResponse();
+  await handler(makeRequest({id: orderId}, {status: "cancelled"}), repeatedResponse);
+  assert.equal(repeatedResponse.statusCode, 400);
+  assert.equal(stock.get(productId), 5);
 });

@@ -1,4 +1,5 @@
 const Order = require("../model/Ordermodel");
+const Product = require("../model/Productmodel");
 const calculateCouponPricing = require("../utils/couponpricing");
 const verifyRazorpayPayment = require("../utils/verifyrazorpaypayment");
 const sendmail = require("../utils/sendmail");
@@ -15,6 +16,21 @@ const STATUS_TRANSITIONS = {
 const MAX_COURIER_LENGTH = 100;
 const MAX_TRACKING_LENGTH = 100;
 const MAX_STATUS_MESSAGE_LENGTH = 500;
+
+const adjustStock = async (ProductModel, items, multiplier) => {
+  let rollbackError;
+  for (const item of items) {
+    try {
+      await ProductModel.updateOne(
+        {_id: item.productId},
+        {$inc: {stock: item.qty * multiplier}},
+      );
+    } catch (error) {
+      rollbackError = rollbackError || error;
+    }
+  }
+  if (rollbackError) throw rollbackError;
+};
 
 const paymentStatusFor = (order) => order.paymentStatus || (order.paymentId ? "confirmed" : "pending");
 
@@ -37,6 +53,7 @@ const statusHistoryFor = (order) => {
 
 const createOrdersHandler = ({
   OrderModel = Order,
+  ProductModel = Product,
   calculatePricing = calculateCouponPricing,
   verifyPayment = verifyRazorpayPayment,
   sendEmail = sendmail,
@@ -113,9 +130,29 @@ const createOrdersHandler = ({
       statusHistory: [{status: "pending", message: "Order placed", updatedAt: now()}],
     });
 
+    const reducedItems = [];
+    for (const item of pricing.items) {
+      let result;
+      try {
+        result = await ProductModel.updateOne(
+          {_id: item.productId, stock: {$gte: item.qty}},
+          {$inc: {stock: -item.qty}},
+        );
+      } catch (error) {
+        await adjustStock(ProductModel, reducedItems, 1);
+        throw error;
+      }
+      if (result.matchedCount === 0) {
+        await adjustStock(ProductModel, reducedItems, 1);
+        return res.status(409).json({message: "An item in your order is out of stock."});
+      }
+      reducedItems.push(item);
+    }
+
     try {
       await order.save();
     } catch (error) {
+      await adjustStock(ProductModel, reducedItems, 1);
       if (error.code === 11000 && paymentMethod === "razorpay") {
         const duplicateOrder = await OrderModel.findOne({razorpayOrderId});
         if (duplicateOrder && String(duplicateOrder.user) === String(req.user._id)) {
@@ -210,6 +247,7 @@ const customerOrderTracking = createCustomerOrderTrackingHandler();
 
 const createUpdateOrderStatusHandler = ({
   OrderModel = Order,
+  ProductModel = Product,
   now = () => new Date(),
 } = {}) => async (req, res) => {
   try {
@@ -289,7 +327,24 @@ const createUpdateOrderStatusHandler = ({
         : "Order tracking details updated"),
       updatedAt: now(),
     });
-    await order.save();
+    const restockedItems = [];
+    if (changedStatus && status === "cancelled") {
+      try {
+        for (const item of order.items || []) {
+          await ProductModel.updateOne({_id: item.productId}, {$inc: {stock: item.qty}});
+          restockedItems.push(item);
+        }
+      } catch (error) {
+        await adjustStock(ProductModel, restockedItems, -1);
+        throw error;
+      }
+    }
+    try {
+      await order.save();
+    } catch (error) {
+      await adjustStock(ProductModel, restockedItems, -1);
+      throw error;
+    }
     return res.json({message: "Order tracking updated.", order});
   } catch (error) {
     const statusCode = error.statusCode || (error.name === "CastError" ? 400 : 500);
